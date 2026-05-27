@@ -1,0 +1,47 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model RoomType {
+  id    Int    @id @default(autoincrement())
+  name  String @unique // e.g. bedroom, office, wc, bathroom, social/common
+  rooms Room[]
+}
+
+model Room {
+  id         Int        @id @default(autoincrement())
+  name       String     @unique // e.g. A1, B12
+  roomTypeId Int
+  roomType   RoomType   @relation(fields: [roomTypeId], references: [id])
+  people     Person[]
+  furnitures Furniture[]
+  svgId      String?    // ID of the room element in the SVG map
+}
+
+model Person {
+  id     Int    @id @default(autoincrement())
+  name   String
+  roomId Int?
+  room   Room?  @relation(fields: [roomId], references: [id])
+}
+
+model FurnitureType {
+  id         Int         @id @default(autoincrement())
+  name       String      @unique // e.g. bed, desk, wardrobe, chair
+  furnitures Furniture[]
+}
+
+model Furniture {
+  id              Int           @id @default(autoincrement())
+  furnitureTypeId Int
+  furnitureType   FurnitureType @relation(fields: [furnitureTypeId], references: [id])
+  roomId          Int
+  room            Room          @relation(fields: [roomId], references: [id])
+  condition       String        // "old" or "new"
+}
