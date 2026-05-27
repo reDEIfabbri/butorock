@@ -3,8 +3,9 @@
 </script>
 
 <nav>
-  <a href="/">Map View</a>
+  <a href="/">Dorm Map</a>
   <a href="/admin">Admin Panel</a>
+  <a href="/admin/map-setup">Map Setup Tool</a>
 </nav>
 
 <main>

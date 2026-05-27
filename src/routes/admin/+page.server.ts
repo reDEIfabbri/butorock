@@ -1,14 +1,36 @@
 import { prisma } from '$lib/prisma';
 import { fail } from '@sveltejs/kit';
+import fs from 'fs';
+import path from 'path';
 
 export async function load() {
   const roomTypes = await prisma.roomType.findMany();
-  const rooms = await prisma.room.findMany({ include: { roomType: true } });
-  const people = await prisma.person.findMany({ include: { room: true } });
+  const rooms = await prisma.room.findMany({ include: { roomType: true }, orderBy: {name: 'asc'} });
+  const people = await prisma.person.findMany({ include: { room: true }, orderBy: {name: 'asc'} });
   const furnitureTypes = await prisma.furnitureType.findMany();
   const furnitures = await prisma.furniture.findMany({ include: { furnitureType: true, room: true } });
 
-  return { roomTypes, rooms, people, furnitureTypes, furnitures };
+  // --- Improved SVG ID Extraction ---
+  let allPossibleIds: string[] = [];
+  try {
+      const svgContent = fs.readFileSync(path.resolve('upper_level.svg'), 'utf-8');
+      
+      const idRegex = /id="([^"]+)"/g;
+      const labelRegex = /inkscape:label="([^"]+)"/g;
+      
+      const idMatches = svgContent.match(idRegex) || [];
+      const labelMatches = svgContent.match(labelRegex) || [];
+
+      const ids = idMatches.map(m => m.slice(4, -1));
+      const labels = labelMatches.map(m => m.slice(16, -1));
+
+      allPossibleIds = [...new Set([...ids, ...labels])].sort();
+
+  } catch (e) {
+      console.error("Could not read SVG to extract IDs", e);
+  }
+
+  return { roomTypes, rooms, people, furnitureTypes, furnitures, svgIds: allPossibleIds };
 }
 
 export const actions = {
@@ -27,10 +49,41 @@ export const actions = {
     const roomTypeId = Number(data.get('roomTypeId'));
     const svgId = data.get('svgId');
 
-    if (typeof name !== 'string' || !name || !roomTypeId || typeof svgId !== 'string') {
-      return fail(400, { name, roomTypeId, svgId, missing: true });
+    if (typeof name !== 'string' || !name || !roomTypeId) {
+      return fail(400, { name, roomTypeId, missing: true });
     }
-    await prisma.room.create({ data: { name, roomTypeId, svgId } });
+    
+    const finalSvgId = (typeof svgId === 'string' && svgId.trim() !== '') ? svgId : null;
+
+    await prisma.room.create({ data: { name, roomTypeId, svgId: finalSvgId } });
+    return { success: true };
+  },
+  deleteRoom: async ({ request }) => {
+    const data = await request.formData();
+    const roomId = Number(data.get('roomId'));
+
+    if (!roomId) {
+        return fail(400, { missing: true });
+    }
+
+    try {
+        await prisma.$transaction([
+            prisma.person.updateMany({
+                where: { roomId: roomId },
+                data: { roomId: null },
+            }),
+            prisma.furniture.deleteMany({
+                where: { roomId: roomId },
+            }),
+            prisma.room.delete({
+                where: { id: roomId },
+            }),
+        ]);
+    } catch (e) {
+        console.error("Failed to delete room:", e);
+        return fail(500, { error: "Failed to delete room." });
+    }
+
     return { success: true };
   },
   addFurnitureType: async ({ request }) => {
@@ -63,5 +116,35 @@ export const actions = {
     }
     await prisma.person.create({ data: { name, roomId: roomId || null } });
     return { success: true };
+  },
+  deletePerson: async ({ request }) => {
+      const data = await request.formData();
+      const personId = Number(data.get('personId'));
+
+      if (!personId) {
+          return fail(400, { missing: true });
+      }
+
+      await prisma.person.delete({
+          where: { id: personId }
+      });
+
+      return { success: true };
+  },
+  assignPersonToRoom: async ({ request }) => {
+      const data = await request.formData();
+      const personId = Number(data.get('personId'));
+      const roomId = Number(data.get('roomId'));
+
+      if (!personId || !roomId) {
+          return fail(400, { missing: true });
+      }
+
+      await prisma.person.update({
+          where: { id: personId },
+          data: { roomId: roomId }
+      });
+
+      return { success: true };
   }
 };
